@@ -243,3 +243,41 @@ class HouseholdSetupTests(unittest.TestCase):
         unknown,_=self.preview(plan,self.proposal(),allowance=50)
         self.assertEqual(unknown["summary"]["unknown_count"],1)
         self.assertIn("affordability remains unverified",unknown["message"])
+
+
+    def test_registration_household_starts_empty_and_me_only_lists_own_household(self):
+        from sqlalchemy import insert
+        from types import SimpleNamespace
+        from app.db.base import Base
+        from app.db.models import Purchase
+        from app.db.commerce import HouseholdBudget
+        from app.api.account import me
+        new_user = uuid4()
+        with Session(self.engine) as db, db.begin():
+            db.execute(insert(Base.metadata.tables["auth.users"]), {"id": new_user})
+        body = HouseholdCreate(client_request_id=uuid4(), name="Private new household")
+        with Session(self.engine) as db:
+            service.create_household(db, new_user, body)
+            service.create_household(db, new_user, body)
+            account = me(user=SimpleNamespace(id=new_user), db=db)
+            self.assertEqual([row["id"] for row in account["households"]], [body.client_request_id])
+            for model in (Purchase, HouseholdBudget, BudgetCommitment):
+                self.assertEqual(db.scalar(select(func.count()).select_from(model).where(
+                    model.household_id == body.client_request_id)), 0)
+        with Session(self.engine) as db, self.assertRaises(HTTPException) as error:
+            service.read_settings(db, self.household, new_user)
+        self.assertEqual(error.exception.status_code, 404)
+
+    def test_creation_retry_cannot_change_an_existing_request(self):
+        request_id = uuid4()
+        with Session(self.engine) as db:
+            service.create_household(db, self.user, HouseholdCreate(client_request_id=request_id, name="Original"))
+            with self.assertRaises(HTTPException) as error:
+                service.create_household(db, self.user, HouseholdCreate(client_request_id=request_id, name="Changed"))
+            self.assertEqual(error.exception.status_code, 409)
+            self.assertEqual(service.read_settings(db, request_id, self.user)["name"], "Original")
+
+    def test_unknown_auth_user_cannot_create_a_household(self):
+        with Session(self.engine) as db, self.assertRaises(HTTPException) as error:
+            service.create_household(db, uuid4(), HouseholdCreate(client_request_id=uuid4(), name="Invalid"))
+        self.assertEqual(error.exception.status_code, 401)

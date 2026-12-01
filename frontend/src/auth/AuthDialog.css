@@ -1,0 +1,11 @@
+.bonwise-login .auth-links { display: flex; flex-wrap: wrap; gap: .6rem 1rem; margin-top: 1rem; }
+.bonwise-login .auth-links button { border: 0; background: transparent; padding: .3rem 0; text-decoration: underline; color: inherit; font: inherit; cursor: pointer; }
+.bonwise-login button:disabled { cursor: wait; opacity: .6; }
+.bonwise-login form small { display: block; margin: .5rem 0; }
+.bonwise-login { max-height: 90dvh; overflow-y: auto; }
+.bonwise-login .notice { overflow-wrap: anywhere; }
+
+.bonwise-login .google-signin { display: block; width: 100%; padding: .8rem 1rem; border: 1px solid #b9c9cb; border-radius: .5rem; background: #fff; color: #1f353b; font: inherit; font-weight: 600; cursor: pointer; }
+.bonwise-login .google-signin:hover:not(:disabled) { background: #f0f6f5; }
+.bonwise-login .google-signin:focus-visible { outline: 3px solid #476e76; outline-offset: 3px; }
+.bonwise-login .auth-divider { margin: .8rem 0; text-align: center; font-size: .85rem; }

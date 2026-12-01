@@ -7,7 +7,7 @@ import "./Welcome.css";
 const featureNames=["Capture & review","Ask Bonwise","Plan your weekly shop","Compare offers"];
 const examples={milk:{q:"What did I pay for milk last time?",a:"In the sample receipt, whole milk was €1.29 for 1 L."},last:{q:"What did I buy in my last shop?",a:"The sample receipt lists milk, bananas, wholegrain bread and eggs. Total: €8.56."},bread:{q:"When did I last buy bread?",a:"The sample receipt records wholegrain bread on 7 November for €2.49."}};
 /** Static reference markup contains no scripts, provider output or user input. */
-export function Welcome({onLogin}:{onLogin:()=>void}){
+export function Welcome({onLogin,onRegister}:{onLogin:()=>void;onRegister?:()=>void}){
  const root=useRef<HTMLDivElement>(null),featureIndex=useRef(0);
  const [privacySlot,setPrivacySlot]=useState<Element|null>(null);
  useEffect(()=>{setPrivacySlot(root.current?.querySelector('[data-privacy-slot]')??null);},[]);
@@ -20,6 +20,7 @@ export function Welcome({onLogin}:{onLogin:()=>void}){
  }
  function click(e:MouseEvent){
   if(!(e.target instanceof Element))return;const button=e.target.closest<HTMLButtonElement>('button');if(!button)return;
+  if(button.hasAttribute('data-register')){(onRegister??onLogin)();return;}
   if(button.hasAttribute('data-login')){onLogin();return;}
   if(button.hasAttribute('data-feature')){select([...root.current!.querySelectorAll('[data-feature]')].indexOf(button));return;}
   if(button.id==='next-feature'){select(featureIndex.current+1);return;}if(button.id==='previous-feature'){select(featureIndex.current-1);return;}

@@ -5,7 +5,9 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { apiRequest, getErrorText } from "./api/client";
 import type { components } from "./api/types";
-import { hasSupabaseConfig, supabase } from "./auth/supabase";
+import { authCallbackError, supabase } from "./auth/supabase";
+import { AuthDialog } from "./auth/AuthDialog";
+import type { AuthMode } from "./auth/AuthDialog";
 import { AnalysisChatProvider, AskBonwise } from "./analysis/AskBonwise";
 const CaptureFlow = lazy(() => import("./purchase/CaptureFlow").then(module => ({ default: module.CaptureFlow })));
 const ConfirmedPurchaseDetails = lazy(() => import("./purchase/ConfirmedPurchaseDetails").then(module => ({ default: module.ConfirmedPurchaseDetails })));
@@ -121,45 +123,6 @@ function currentRoute(): AppRoute {
   }
 }
 
-function SignIn({onSignedIn,initialError,onClose}:{onSignedIn:()=>void;initialError:string|null;onClose:()=>void}) {
-  const [email,setEmail]=useState("");
-  const [password,setPassword]=useState("");
-  const [showPassword,setShowPassword]=useState(false);
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState<string|null>(initialError);
-  const dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{
-    const element=dialog.current,opener=document.activeElement as HTMLElement|null;
-    const previousOverflow=document.body.style.overflow;
-    if(element&&!element.open)element.showModal();
-    document.body.style.overflow="hidden";
-    return()=>{element?.close();document.body.style.overflow=previousOverflow;opener?.focus();};
-  },[]);
-  async function submit(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();if(!supabase||busy)return;
-    setBusy(true);setError(null);
-    try{
-      const {error:signInError}=await supabase.auth.signInWithPassword({email,password});
-      if(signInError){setError("Sign-in failed. Check your email and password, then try again.");return;}
-      setPassword("");onSignedIn();
-    }catch{setError("Sign-in failed. Check your email and password, then try again.");}
-    finally{setBusy(false);}
-  }
-  return <dialog className="bonwise-login" ref={dialog} aria-labelledby="signin-title" aria-describedby="signin-description"
-    onCancel={event=>{event.preventDefault();onClose();}}
-    onClick={event=>{if(event.target!==event.currentTarget)return;const box=event.currentTarget.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)onClose();}}>
-    <button type="button" className="login-close" aria-label="Close login popup" onClick={onClose}>×</button>
-    <div className="login-brand"><span className="login-mark" aria-hidden="true">b</span>bonwise</div>
-    <h2 id="signin-title">Welcome back.</h2><p className="login-description" id="signin-description">A clearer picture of your household starts here.</p>
-    <form onSubmit={submit}>
-      <label htmlFor="login-email">Email address</label><input id="login-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={event=>setEmail(event.target.value)} required disabled={!hasSupabaseConfig||busy}/>
-      <label htmlFor="login-password">Password</label><div className="login-password"><input id="login-password" type={showPassword?"text":"password"} autoComplete="current-password" placeholder="Your password" value={password} onChange={event=>setPassword(event.target.value)} required disabled={!hasSupabaseConfig||busy}/><button type="button" aria-label={showPassword?"Hide password":"Show password"} onClick={()=>setShowPassword(value=>!value)}>{showPassword?"Hide":"Show"}</button></div>
-      {!hasSupabaseConfig&&<p className="notice" role="alert">Sign-in is not configured in this environment.</p>}
-      {error&&<p className="notice error-message" role="alert">{error}</p>}
-      <button className="login-submit" type="submit" disabled={!hasSupabaseConfig||busy}>{busy?"Signing in…":"Log in"}<span aria-hidden="true">→</span></button>
-    </form><p className="login-end">Photo · Voice · Text — your household, your way.</p>
-  </dialog>;
-}
 
 function PurchaseRow({
   purchase,
@@ -1011,12 +974,14 @@ function Home({
 }
 
 function App({ queryClient }: { queryClient: QueryClient }) {
+  const [authMode, setAuthMode] = useState<AuthMode>("signin");
+  const [recovering, setRecovering] = useState(() => new URLSearchParams(window.location.search).get("auth") === "recovery");
   const [session, setSession] = useState<Session | null>(null);
   const sessionUserId = useRef<string | null>(null);
   const sourceSnapshots = useRef(new Map<string, SourceContext>());
   const [authLoading, setAuthLoading] = useState(true);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [showSignIn, setShowSignIn] = useState(() => window.location.hash === "#login" || window.location.pathname !== "/");
+  const [authError, setAuthError] = useState<string | null>(authCallbackError);
+  const [showSignIn, setShowSignIn] = useState(() => Boolean(authCallbackError) || window.location.hash === "#login" || window.location.pathname !== "/");
   const [page, setPage] = useState<Page>("home");
   const [calendarPlan, setCalendarPlan] = useState<{date: string; id: string} | null>(null);
   const [route, setRoute] = useState<AppRoute>(currentRoute);
@@ -1032,8 +997,9 @@ function App({ queryClient }: { queryClient: QueryClient }) {
     }
 
     let active = true;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
+      if (event === "PASSWORD_RECOVERY") setRecovering(true);
       setSession(nextSession);
       const nextUserId = nextSession?.user.id ?? null;
       if (nextUserId !== sessionUserId.current) {
@@ -1072,7 +1038,7 @@ function App({ queryClient }: { queryClient: QueryClient }) {
 
   const meQuery = useQuery({
     queryKey: ["user", session?.user.id, "me"],
-    enabled: Boolean(session),
+    enabled: Boolean(session) && !recovering,
     queryFn: async ({ signal }) =>
       parseHouseholds(await apiRequest<unknown>("/me", session!.access_token, { signal })),
   });
@@ -1157,8 +1123,22 @@ function App({ queryClient }: { queryClient: QueryClient }) {
     return <main className="auth-page"><PageLoading label="Restoring your account"/></main>;
   }
 
+  function finishAuth() {
+    setRecovering(false); setAuthError(null); setShowSignIn(false);
+    if (new URLSearchParams(window.location.search).has("auth")) window.history.replaceState({}, "", "/");
+  }
+  if (recovering) {
+    return <><Welcome onLogin={() => setShowSignIn(true)} /><AuthDialog key="recovery" initialMode="reset" recoveryReady={Boolean(session)} initialError={authError} onSignedIn={finishAuth} onClose={async () => {
+      // Do not leave a recovery session active after cancelling the password flow.
+      if (supabase) {
+        const { error } = await supabase.auth.signOut({ scope: "local" });
+        if (error) { setAuthError("Could not close this recovery session. Please try again."); return; }
+      }
+      finishAuth(); setShowSignIn(true);
+    }} /></>;
+  }
   if (!session) {
-    return <><Welcome onLogin={() => setShowSignIn(true)}/>{showSignIn&&<SignIn onClose={()=>setShowSignIn(false)} onSignedIn={() => {setAuthError(null);setShowSignIn(false);}} initialError={authError}/>}</>;
+    return <><Welcome onLogin={() => {setAuthMode("signin"); setShowSignIn(true);}} onRegister={() => {setAuthMode("signup"); setShowSignIn(true);}} />{showSignIn && <AuthDialog initialMode={authMode} onClose={() => setShowSignIn(false)} onSignedIn={finishAuth} initialError={authError} />}</>;
   }
 
   return (

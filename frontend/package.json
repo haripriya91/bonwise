@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "generate:api": "openapi-typescript ../docs/openapi.json -o src/api/types.ts"
+    "generate:api": "openapi-typescript ../docs/openapi.json -o src/api/types.ts",
+    "test:auth": "node scripts/test-auth.mjs"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.2.6",
@@ -22,6 +23,7 @@
     "@types/react": "^19.1.12",
     "@types/react-dom": "^19.1.9",
     "@vitejs/plugin-react": "^5.0.2",
+    "happy-dom": "^21.0.4",
     "openapi-typescript": "^7.9.1",
     "tailwindcss": "^4.1.13",
     "typescript": "~5.9.2",
