@@ -2,70 +2,58 @@
 
 [Back to README](../README.md)
 
-## Local setup
+## Requirements
 
-### Prerequisites
+- **Python 3.14**, as specified in `backend/.python-version`.
+- Node.js LTS compatible with Vite 7 and the frontend lockfile.
+- Supabase Auth, PostgreSQL and a private `receipts` Storage bucket.
+- OpenAI and Pinecone credentials; LangSmith credentials for tracing and evaluation feedback.
 
-- Python 3.12 and a Node.js LTS version compatible with the frontend lockfile.
-- Supabase PostgreSQL/Auth and a private receipt Storage bucket.
-- OpenAI model access and a Pinecone external-vector index matching the configured embedding dimensions.
-- LangSmith configuration for tracing.
+## Backend
 
-### 1. Configure the backend
-
-From the repository root:
+From the project root:
 
 ```bash
-python3.12 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
+python --version
 python -m pip install -r backend/requirements.txt
 cp backend/.env.example backend/.env
 ```
 
-Fill `backend/.env` with your own values:
+Configure the environment before starting the API:
 
-| Configuration | Environment variables |
+| Service | Main variables |
 | --- | --- |
-| Database connections | `DATABASE_URL`, `MIGRATION_DATABASE_URL` |
-| Authentication and Storage | `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET` |
-| Token validation | `SUPABASE_JWT_ISSUER`, `SUPABASE_JWT_AUDIENCE`, `SUPABASE_JWKS_URL` |
+| Database | `DATABASE_URL`, `MIGRATION_DATABASE_URL` |
+| Auth and Storage | `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET` |
+| JWT validation | `SUPABASE_JWT_ISSUER`, `SUPABASE_JWT_AUDIENCE`, `SUPABASE_JWKS_URL` |
 | Models | `OPENAI_API_KEY`, `LLM_MODEL`, `VISION_MODEL`, `TRANSCRIPTION_MODEL` |
-| Embeddings and index | `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_INDEX_HOST` |
-| Observability | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT`, `LANGSMITH_TRACING` |
+| Retrieval | `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_INDEX_HOST` |
+| Tracing | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT`, `LANGSMITH_TRACING` |
 | Application | `FRONTEND_ORIGIN`, `APP_ENV`, `CORRECTION_RAG_ENABLED` |
 
-Auth URLs derive from the Supabase project URL when omitted. Keep LangSmith input/output hiding enabled. The Pinecone vector dimension must match `EMBEDDING_DIMENSIONS`.
-
-For a new development database, apply the existing migrations from the repository root:
+Auth URLs default from `SUPABASE_URL`. The Pinecone index dimension must match `EMBEDDING_DIMENSIONS`. Secrets stay in backend configuration.
 
 ```bash
 python -m alembic -c alembic.ini upgrade head
-```
-
-Provision Supabase Auth users, household memberships and the private `receipts` bucket. Product catalogues and demo offers have preparation/import scripts under `scripts/`; inspect their configuration before importing. The demo uses preconfigured household accounts rather than public registration.
-
-Start the API:
-
-```bash
 cd backend
 python -m uvicorn app.main:app --reload --port 8000
 ```
 
-Health check: `http://localhost:8000/health`  
-Interactive API docs: `http://localhost:8000/docs`
+API health: `http://localhost:8000/health`. Interactive reference: `http://localhost:8000/docs`.
 
-### 2. Configure the frontend
+## Frontend
 
-In a second terminal, from the repository root:
+In another terminal, from the project root:
 
 ```bash
 cd frontend
 npm ci
 cp .env.example .env
-npm run dev
 ```
 
-Set these frontend values:
+Set `frontend/.env`:
 
 ```dotenv
 VITE_API_BASE_URL=http://localhost:8000
@@ -73,11 +61,56 @@ VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLIC_BROWSER_KEY
 ```
 
-Set backend `FRONTEND_ORIGIN` to the actual frontend origin. Server/service-role secrets must never appear in frontend variables. Microphone capture requires browser permission and an appropriate secure context, such as HTTPS or localhost.
+Set backend `FRONTEND_ORIGIN` to `http://localhost:5173`, then run `npm run dev`. Service-role and secret keys never belong in `VITE_*` variables. Voice capture requires microphone permission and HTTPS or localhost.
 
-### Hosting
+## Google sign-in
 
-Deploy `frontend` and `backend` as their respective Vercel projects. Configure backend secrets in the backend project's environment settings and public `VITE_*` values in the frontend project. Match the API's allowed origin and Supabase authentication redirect settings to the frontend deployment.
+1. In Supabase **Authentication → Providers → Google**, copy the OAuth callback URL.
+2. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure an external app named **Bonwise** with support/contact details. Basic scopes are `openid`, `userinfo.email` and `userinfo.profile`.
+3. Create a **Web application** OAuth client using the values below.
+4. Save its Client ID and secret in the Supabase Google provider and enable it.
+5. Set Supabase Site URL to `https://bonwise.vercel.app` and add the allowed return URLs.
 
-The backend includes `backend/vercel.json`. Run migrations separately using the migration connection. Private receipt Storage remains in Supabase. This README does not certify a particular deployment URL.
+| Setting | Value |
+| --- | --- |
+| Google JavaScript origins | `https://bonwise.vercel.app`, `http://localhost:5173` |
+| Google authorized redirect URI | Supabase callback, normally `https://PROJECT-REF.supabase.co/auth/v1/callback` |
+| Supabase allowed return URLs | `https://bonwise.vercel.app/?auth=google`, `http://localhost:5173/?auth=google` |
 
+Google returns to Supabase first; Supabase then returns to Bonwise. Credentials remain in the provider configuration. Test users are configured under Google's Audience settings; public access requires the appropriate production publishing status and any requirements shown by Google. Supabase must allow new sign-ups.
+
+A successful new login leads to **Create household**. Household creation records an owner membership and empty settings without copying demo records. Existing users retain their memberships.
+
+## Email/password access
+
+Public email verification and password recovery require custom SMTP in Supabase. Google sign-in does not require this email service. Email/password registration uses **Confirm email** and a minimum password length of 12.
+
+For Resend, a verified sending domain and API key are configured in Supabase's SMTP settings. Email templates retain `{{ .ConfirmationURL }}`. Additional allowed return URLs are:
+
+```text
+https://bonwise.vercel.app/?auth=confirmed
+https://bonwise.vercel.app/?auth=recovery
+http://localhost:5173/?auth=confirmed
+http://localhost:5173/?auth=recovery
+```
+
+## Tests and deployment
+
+Backend tests run from the project root with the Python environment active:
+
+```bash
+(cd backend && python -m unittest discover -s tests -v)
+```
+
+Frontend checks run from `frontend`:
+
+```bash
+npm run test:auth
+npm run build
+```
+
+Deploy `frontend` and `backend` as separate Vercel projects. The frontend build command is `npm run build`, with output directory `dist`. The backend uses `backend/vercel.json`; migrations run separately. Configure backend secrets and frontend public variables in their respective projects, with matching CORS origins, Supabase project and callback URLs.
+
+Deployment checks cover new-account onboarding, login/logout, Google cancellation, expired email links, password recovery, account isolation and private receipt access. Authentication interaction tests simulate provider responses; real delivery and OAuth redirects require a live check. Supabase rate limits apply separately from the UI resend cooldown; CAPTCHA and per-account AI quotas remain development work.
+
+[Google setup reference](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) · [SMTP reference](https://supabase.com/docs/guides/auth/auth-smtp) · [Security checks](privacy/00_RUNBOOK.md)

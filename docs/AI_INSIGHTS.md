@@ -1,44 +1,36 @@
-# Purchase insights: useful next steps
+# AI purchase insights
 
-Insights live inside the expandable **Spending overview** section on Analysis. Generation remains explicit. The ordinary category chart, spending total and healthy budget balance are not repeated as insight cards.
+[Back to README](../README.md)
+
+**Your spending, explained** appears inside Spending overview on the Analysis screen. It offers up to three useful findings from confirmed purchases, with links to the relevant records or next action.
 
 ## Supported findings
 
-| Finding | Required evidence | Action |
+| Finding | Evidence | Action |
 | --- | --- | --- |
-| Repeat purchases | The same confirmed product identity, or identical unmatched wording/category/unit, on at least two positive purchase records in the selected period | Review those records and check what is at home before adding the item again |
-| Higher recorded unit price | A confirmed product identity, matching units, distinct dates and unambiguous recorded prices; later price exceeds the previous one | Compare compatible offers before buying again |
-| Weekly-list review | Positive clothing lines in the selected receipts | Check whether those clothing items belong in the next weekly grocery list |
-| Budget constraint | Recorded spending plus open reservations exceeds the relevant explicitly dated budget | Review the target/purchases or reservations, keeping reservations distinct from recorded spending |
-| Missing target | No single budget covers the selected dates | Set a relevant target without inventing an amount |
+| Repeat purchases | The same product appears on multiple purchase records in the selected period | Review purchases and check items already at home |
+| Higher recorded unit price | The same confirmed product and unit has an unambiguous higher price on a later date | Compare compatible offers |
+| Weekly-list review | Clothing appears in the selected purchase history | Review its inclusion in a grocery shopping list |
+| Budget pressure | Spending and open reservations exceed the relevant dated budget | Review purchases, reservations or the target |
+| Missing target | No single budget covers the selected dates | Open budget settings |
 
-Only supported findings are eligible; at most three are displayed. A healthy budget does not create another card. One grocery receipt alone does not establish repeat buying or a trend. A single receipt containing clothing can support a planning check, without claiming those purchases were unnecessary. If nothing additional is supported, the interface explains that more history may help and makes no model call.
+A large spending category alone does not establish overspending. Budget findings retain the actual budget dates and distinguish recorded spending from reservations. Price comparisons show dates and absolute changes without inferring why prices changed.
 
-Unit-price comparisons use the same confirmed product and recorded unit, not fuzzy name similarity. Multiple prices for the same product/unit/date are treated as ambiguous and skipped. Comparisons show dates and absolute change; no percentage is generated, including when the earlier price is zero. Receipt-level discounts may affect checkout totals. The records do not establish why prices differ or promise future savings.
+## How generation works
 
-## AI and code responsibilities
+Python calculates the evidence and eligible findings. The model selects from those candidates; validated code templates supply the displayed wording, figures and actions. Invalid responses fall back to verified factual cards.
 
-Python loads authorized confirmed purchase records and relevant budget context, calculates facts, and builds eligible decision cards. One configured model call selects/prioritizes up to three eligible findings. Strict validation checks each fact/action identifier, rejects duplicates or unverified choices, and requires inclusion of a verified budget constraint when present.
+The model receives minimized aggregates and action references. Product names, merchants, account IDs, purchase IDs and receipt images are excluded from the insights payload. Suggestions do not infer waste, health, affordability or household circumstances.
 
-Displayed figures, wording and evidence links are rendered from verified code templates. The model does not supply arbitrary amounts or financial judgments. It receives minimized numeric aggregates, dates, category/unit codes and eligible action identifiers. Product names, merchants, household/account/purchase IDs and receipt images are excluded from this model payload and from traces.
+## Loading and freshness
 
-The model must not infer waste, consumption, health, family circumstances, affordability or causes of price changes. A high spending rank is not proof of overspending. An over-target statement requires a relevant explicit budget, and the full budget dates remain visible even for selected subperiods.
+- Generation starts only after **AI suggestions for this period** is selected.
+- The section requires at least one confirmed purchase, including periods with zero net spending after returns.
+- Empty periods or periods without eligible findings make no model call.
+- Changes to the account, household or selected dates discard stale results.
+- Relevant writes invalidate local results; backend checks detect changes during generation.
+- Results stay in component state. Regeneration is explicit; there is no shared persistent cache.
 
-## Loading, failure and freshness
+Endpoint: `POST /households/{household_id}/analysis/insights`, with `start_date` and `end_date`. Responses are `ready`, `fallback` or `no_data`.
 
-- Show the section only for `purchase_count > 0`, including zero-net periods with confirmed purchases.
-- Opening Analysis or expanding Spending overview makes no AI call.
-- Empty periods and periods without actionable candidates make no model call.
-- Provider/validation failures show a bounded set of verified checks and an explicit retry action.
-- Date/account/household changes abort waiting and discard late responses. The provider may still finish a request already sent.
-- Household query invalidation clears local insight state after app writes.
-- Backend rechecks records and budget context after inference. Relevant changes return `409` and require regeneration.
-- Results are local component state; there is no persistent/shared cache or automatic repeated generation.
-
-The endpoint remains `POST /households/{household_id}/analysis/insights`, with `start_date` and `end_date`. Responses remain `ready`, `fallback` or `no_data`, with `Cache-Control: no-store`. The prompt version is `spending-insights-v2-actionable-patterns`.
-
-Saved receipts remain a partial spending record. Missing records are not proof of zero real-world spending.
-
-## Validation
-
-The automated suite covers actionable conditions, comparable prices, missing targets, empty periods, fallback, valid selections and stale-result handling. These use simulated model responses. Real-provider selection evaluation and its limits are described in [AI evaluation](EVALUATION.md). Automated correctness does not establish that people find a suggestion useful.
+Tests cover evidence rules, fallback and stale-result handling. Model selection checks are described in [Evaluation](EVALUATION.md).

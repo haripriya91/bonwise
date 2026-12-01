@@ -2,113 +2,67 @@
 
 [Back to README](../README.md)
 
+Bonwise combines multimodal purchase capture with grounded spending analysis and a shopping-plan workflow. PostgreSQL holds confirmed records; AI interprets inputs and proposes actions.
+
 ## Architecture
 
 ```mermaid
 flowchart TD
-    WEB["React frontend · Vercel"] --> API["FastAPI backend · Vercel"]
-    AUTH["Supabase Auth"] --> API
-    API --> CAP["Vision / speech / text capture"]
-    API --> ANALYSIS["LangChain questions + spending insights"]
-    API --> PLAN["LangGraph shopping workflow"]
-    CAP <--> RAG["Correction memory + product RAG"]
+    WEB["React frontend · Vercel"] --> AUTH["Supabase Auth"]
+    WEB --> API["FastAPI backend · Vercel"]
+    AUTH -.-> API
+    API --> CAP["Vision, voice and text capture"]
+    API --> QA["LangChain spending questions and insights"]
+    API --> PLAN["LangGraph shopping planner"]
+    CAP <--> RAG["Correction memory and product RAG"]
     RAG <--> VECTOR["OpenAI embeddings · Pinecone"]
-    CAP --> REVIEW["Review + code validation"]
+    CAP --> REVIEW["Code validation and user confirmation"]
     REVIEW --> DB["Supabase PostgreSQL"]
-    ANALYSIS --> DB
+    QA --> DB
     PLAN --> DB
-    OFFERS["Validated offer publishing"] --> DB
+    OFFERS["Validated offer imports"] --> DB
     API --> STORAGE["Private receipt Storage"]
-    API -.-> OBS["LangSmith · sanitized traces"]
+    API -.-> TRACE["LangSmith traces and evaluation feedback"]
 ```
 
-- **FastAPI** authenticates requests, enforces household membership, coordinates AI calls and exposes review/approval operations.
-- **PostgreSQL** stores authoritative purchases, products, budgets, commitments and plans, alongside published offer records.
-- **Pinecone** provides embedding-based product/correction retrieval. Financial totals are calculated from confirmed database records.
-- **Browser memory** retains chat follow-up context separately from product correction memory.
-- **LangSmith** captures sanitized workflow traces, latency and available token usage for inspection and evaluation.
+## Main workflows
 
-## Technology stack
-
-| Layer | Tools |
-| --- | --- |
-| Frontend | React, TypeScript, Vite, TanStack Query, CSS/Tailwind tooling |
-| Backend | Python 3.14, FastAPI, Pydantic, SQLAlchemy, Alembic |
-| AI services | OpenAI vision, speech-to-text, language models and text embeddings |
-| AI workflows | LangChain structured interpretation; LangGraph resumable planning |
-| Retrieval | Pinecone vector index; product catalogue and correction memory |
-| Data and identity | Supabase PostgreSQL, Auth and private Storage |
-| Observability | LangSmith; correction-RAG and planner evaluation scripts |
-| Hosting | Vercel frontend and FastAPI backend |
-
-Model identifiers and credentials are configurable. No service credentials are included in the repository.
-
-## Verification
-
-The reviewed snapshot passes 254 backend tests and the frontend production build. Model responses in regression tests are simulated. See [AI evaluation](EVALUATION.md) for real-provider component checks and LangSmith feedback, and [performance](PERFORMANCE_RESULTS.md) for query-count results and deployment measurements. Neither live AI accuracy nor a hosted speedup is claimed yet.
-
-The review used Python 3.12; the application declares Python 3.14. Repeat tests using the installed project dependencies before deployment.
-
-## Security and privacy
-
-- Signed Supabase tokens and household membership checks protect API operations. The model cannot choose an authorization scope or execute arbitrary SQL.
-- Core purchase, correction and planner migrations include row-level security and browser-role restrictions. Privileged server connections still rely on application-level membership checks; all financial-table permissions need auditing before wider registration.
-- Receipt files use private Storage and authorized retrieval. Users can manually cover image details; text checks flag or remove recognizable personal-data patterns. These checks do not guarantee anonymization.
-- Audio is sent for transcription before transcript review. AI insights send minimized aggregates rather than raw receipt images or account/purchase identifiers.
-- Confirmation and approval remain explicit user actions. LangSmith traces omit receipt and conversation content.
-- Environment files, private receipt files and credentials must remain outside version control.
-
-See the [privacy runbook](privacy/00_RUNBOOK.md) for project-specific checks.
-
-## Demo scope and limitations
-
-- Two preconfigured household accounts demonstrate account separation; self-service registration and invitations are future work.
-- Sample offers were used because the deadline did not allow enough time to connect a live price source and check its permissions, accuracy and update frequency.
-- Receipt history is a partial spending record. Missing receipts are not proof of zero real-world spending, and a large category total is not proof of waste or unaffordability.
-- Chat follow-up context is browser-held; persistent server-side chat history is not provided.
-- Bonwise uses images, speech and structured purchase records. It does not ingest or answer questions about video content; its household domain departs from the original YouTube-QA brief.
-
-## Future improvements
-
-- Self-service registration, household invitations and membership management.
-- Richer purchase insights and correctly scoped comparisons between equivalent periods.
-- Verified live retailer APIs or reviewed collection sources, with offer freshness checks.
-- Better embedding-assisted retailer matching while retaining brand, variant, pack and unit checks.
-- Broader receipt/RAG evaluation and measured latency, token usage and cost.
-- Persistent chat history and retention/deletion controls for a wider release.
-
-## Repository guide
-
-| Path | Contents |
-| --- | --- |
-| `frontend/src` | Application screens and reusable UI components |
-| `backend/app/api` | Authenticated HTTP routes |
-| `backend/app/services` | Household-scoped records, calculations and approval rules |
-| `backend/app/ai` | Model interpretation, product retrieval and tracing |
-| `backend/app/workflows` | LangGraph planning and checkpoint handling |
-| `backend/alembic` | Database migrations |
-| `backend/tests` | Regression and integration tests |
-| `scripts` | Setup checks, imports, indexing and evaluation tools |
-| `data` | Reference catalogues and evaluation inputs |
-| `docs/openapi.json` | Exported API schema; use `npm run generate:api` from `frontend` to regenerate TypeScript API types |
-
-
-## Feature-to-file map
-
-| Feature | Frontend entry | Backend work |
+| Workflow | AI responsibility | Application responsibility |
 | --- | --- | --- |
-| Receipt/voice/text capture | `purchase/CaptureFlow.tsx` and the capture/review components | `api/image_capture.py`, `voice_capture.py`, `extraction.py`; extraction/transcription in `ai/`; confirmed records in `services/purchases.py` |
-| Home and offer comparison | `App.tsx` | `services/shopping_overview.py` and `offers.py`; membership, timezone, catalogue/history and dated offers are read in code |
-| Ask Bonwise | `analysis/AskBonwise.tsx` | `ai/analysis_assistant.py` routes intent; `analysis_logic.py` calculates answers; supporting services fetch scoped facts |
-| Purchase insights | `analysis/SpendingInsights.tsx` | `services/insights.py` builds facts; `ai/spending_insights.py` selects allowed suggestions |
-| Weekly planner | `planner/ShoppingPlanner.tsx` | `services/planner.py`, `planner_context.py`, `workflows/weekly_planner.py` and durable checkpoints |
-| Household and budgets | `household/` | `api/household_setup.py`, `services/household_settings.py` and `budgets.py` |
-| Request profiling | No custom browser recorder | `core/performance.py` adds content-free `Server-Timing`; use Chrome Performance/Network for rendering and request timing |
+| Purchase capture | Interpret receipt images, transcribed speech or typed descriptions; use retrieved product context | Validate totals and matches, flag duplicates, and save after confirmation |
+| Ask Bonwise | Interpret supported spending questions using LangChain structured requests | Calculate answers from authorized records and return supporting evidence |
+| Spending insights | Select up to three eligible findings | Compute the facts, validate selections and provide factual fallback cards |
+| Weekly planning | Propose eligible items and interpret requested edits | Price the list, validate changes, pause for review and recheck the budget before approval |
+| Offer comparison | Product interpretation is supported during capture by correction memory and RAG | Compare confirmed product links, dated offers, pack compatibility and unit prices |
 
-The public offer endpoints do not call a language model. Product RAG is used while interpreting/reviewing purchase items; confirmed product links then let the offer service compare compatible published prices.
+## State and access
 
-## Scripts versus application code
+Supabase Auth handles Google and email/password identities. FastAPI validates signed access tokens and checks household membership. New households receive an owner membership and begin with empty purchase records.
 
-The web server does not execute `scripts/` on startup. Setup checks verify configured services; import/index tools maintain reference data; `evaluate_*` tools measure AI components. The purchase workflow/privacy smoke scripts may create test records and should only be used with the intended test household. Database migrations belong in `backend/alembic/versions`, not in one-off migration-generator scripts.
+Chat follow-up context is held in browser memory. Shopping drafts and household-scoped LangGraph checkpoints are stored in PostgreSQL so a plan can pause for review and resume on approval. Correction memory and Pinecone retrieval provide product interpretation context; accepted corrections do not retrain model weights.
 
-The repository keeps three AI evaluation inputs: correction-RAG labels and planner edits in `data/evaluations`, plus the two synthetic receipt/voice cases defined in the unified evaluation runner. Actual voice recordings remain private. Build logs and styling snapshots do not belong in the AI evaluation results.
+Receipt images use private Storage and authenticated retrieval. Manual image covers and text checks reduce personal information sent for extraction. Spending insights send minimized aggregate facts. LangSmith traces exclude receipt and conversation content. Database row-level security and grants complement API access checks; privileged database connections still require application-level authorization.
+
+## Repository structure
+
+| Path | Responsibility |
+| --- | --- |
+| `frontend/src` | React screens, authentication and shared UI |
+| `backend/app/api` | HTTP endpoints and authenticated request handling |
+| `backend/app/services` | Database reads, calculations and approval rules |
+| `backend/app/ai` | Model calls, retrieval and tracing |
+| `backend/app/workflows` | LangGraph planner and durable checkpoints |
+| `backend/alembic` | Database migrations |
+| `backend/tests` | Automated backend tests |
+| `scripts`, `data/evaluations` | Imports, indexing, diagnostics and evaluation inputs |
+
+## Development direction
+
+- Household invitations and membership management.
+- Verified live retailer data and improved semantic product matching.
+- Broader receipt and retrieval evaluation, with published live model results.
+- Comparisons between equivalent spending periods.
+- Persistent chat history, retention controls and account deletion.
+- CAPTCHA integration and per-account AI usage limits for wider public access.
+
+[Setup](SETUP.md) · [Evaluation](EVALUATION.md) · [Security checks](privacy/00_RUNBOOK.md)
